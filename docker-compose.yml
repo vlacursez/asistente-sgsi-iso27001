@@ -1,0 +1,9 @@
+# PostgreSQL local para desarrollo: docker compose up -d
+services:
+  db:
+    image: postgres:16
+    environment: { POSTGRES_USER: sgsi, POSTGRES_PASSWORD: sgsi, POSTGRES_DB: sgsi }
+    ports: ["5432:5432"]
+    volumes: [sgsi-data:/var/lib/postgresql/data]
+volumes:
+  sgsi-data:

@@ -1,0 +1,323 @@
+// PostgreSQL. DATABASE_URL puede ser la conexión con pool; DIRECT_URL, la directa (si no hay pool, use la misma).
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ---------- Núcleo multiempresa ----------
+model Empresa {
+  id        String     @id @default(cuid())
+  nombre    String
+  sector    String     @default("")
+  tamano    String     @default("")
+  pais      String     @default("Colombia")
+  proyectos Proyecto[]
+}
+
+model Proyecto {
+  id           String       @id @default(cuid())
+  empresaId    String
+  empresa      Empresa      @relation(fields: [empresaId], references: [id])
+  nombre       String
+  versionNorma String       @default("27001:2022")
+  creadoEn     DateTime     @default(now())
+  respuestas   Respuesta[]
+  activos      Activo[]
+  riesgos      Riesgo[]
+  soa          EntradaSoA[]
+  evidencias   Evidencia[]
+  competencias   Competencia[]
+  capacitaciones Capacitacion[]
+  comunicaciones Comunicacion[]
+  controlesOp    ControlOperacional[]
+  indicadores    Indicador[]
+  auditorias     Auditoria[]
+  revisiones     RevisionDireccion[]
+  planes         PlanAccion[]
+  noConformidades NoConformidad[]
+  mejoras        Mejora[]
+}
+
+// ---------- Catálogo normativo (semilla) ----------
+model Clausula {
+  numero    Int        @id
+  titulo    String
+  preguntas Pregunta[]
+}
+
+model Pregunta {
+  id                 String      @id
+  clausulaNumero     Int
+  clausula           Clausula    @relation(fields: [clausulaNumero], references: [numero])
+  requisito          String
+  enunciado          String
+  ayuda              String      @default("")
+  ejemplo            String      @default("")
+  evidencia          String      @default("")
+  controlesSugeridos String      @default("") // códigos separados por coma
+  respuestas         Respuesta[]
+}
+
+model ControlAnexoA {
+  codigo        String            @id
+  tema          String
+  nombre        String
+  descripcion   String            @default("")
+  reglas        ReglaAsociacion[]
+  riesgoControl RiesgoControl[]
+  soa           EntradaSoA[]
+}
+
+model Amenaza {
+  id          String            @id
+  nombre      String
+  descripcion String            @default("")
+  reglas      ReglaAsociacion[]
+  riesgos     Riesgo[]
+}
+
+model ReglaAsociacion {
+  id            Int           @id @default(autoincrement())
+  amenazaId     String
+  amenaza       Amenaza       @relation(fields: [amenazaId], references: [id])
+  controlCodigo String
+  control       ControlAnexoA @relation(fields: [controlCodigo], references: [codigo])
+  porque        String
+  requisito     String        @default("6.1.3")
+}
+
+// ---------- Datos del cliente ----------
+model Respuesta {
+  id         String   @id @default(cuid())
+  proyectoId String
+  proyecto   Proyecto @relation(fields: [proyectoId], references: [id], onDelete: Cascade)
+  preguntaId String
+  pregunta   Pregunta @relation(fields: [preguntaId], references: [id])
+  valor      String   @default("")
+  estado     String   @default("Sin iniciar") // Sin iniciar | En recolección | En revisión | Completado
+
+  @@unique([proyectoId, preguntaId])
+}
+
+model Activo {
+  id            String   @id @default(cuid())
+  proyectoId    String
+  proyecto      Proyecto @relation(fields: [proyectoId], references: [id], onDelete: Cascade)
+  nombre        String
+  tipo          String   // Datos | Software | Hardware | Personas | Instalaciones | Servicios
+  clasificacion String   // Público | Interno | Confidencial | Restringido
+  criticidad    Int      @default(3)
+  propietario   String   @default("")
+  riesgos       Riesgo[]
+}
+
+model Riesgo {
+  id             String          @id @default(cuid())
+  proyectoId     String
+  proyecto       Proyecto        @relation(fields: [proyectoId], references: [id], onDelete: Cascade)
+  activoId       String
+  activo         Activo          @relation(fields: [activoId], references: [id], onDelete: Cascade)
+  amenazaId      String
+  amenaza        Amenaza         @relation(fields: [amenazaId], references: [id])
+  vulnerabilidad String          @default("")
+  impacto        Int
+  probabilidad   Int
+  nivel          Int
+  decision       String          @default("Mitigar") // Mitigar | Aceptar | Transferir | Evitar
+  controles      RiesgoControl[]
+  planes         PlanAccion[]
+}
+
+model RiesgoControl {
+  riesgoId      String
+  riesgo        Riesgo        @relation(fields: [riesgoId], references: [id], onDelete: Cascade)
+  controlCodigo String
+  control       ControlAnexoA @relation(fields: [controlCodigo], references: [codigo])
+  porque        String        @default("")
+
+  @@id([riesgoId, controlCodigo])
+}
+
+model EntradaSoA {
+  id            String        @id @default(cuid())
+  proyectoId    String
+  proyecto      Proyecto      @relation(fields: [proyectoId], references: [id], onDelete: Cascade)
+  controlCodigo String
+  control       ControlAnexoA @relation(fields: [controlCodigo], references: [codigo])
+  aplicable     Boolean       @default(true)
+  justificacion String        @default("")
+  estado        String        @default("No implementado") // No implementado | Parcial | Implementado
+  origen        String        @default("")
+
+  @@unique([proyectoId, controlCodigo])
+}
+
+model PlanAccion {
+  id          String    @id @default(cuid())
+  proyectoId  String
+  proyecto    Proyecto  @relation(fields: [proyectoId], references: [id], onDelete: Cascade)
+  riesgoId    String?
+  riesgo      Riesgo?   @relation(fields: [riesgoId], references: [id], onDelete: Cascade)
+  hallazgoId  String?
+  hallazgo    Hallazgo? @relation(fields: [hallazgoId], references: [id], onDelete: SetNull)
+  ncId        String?
+  nc          NoConformidad? @relation(fields: [ncId], references: [id], onDelete: Cascade)
+  origen      String    @default("Manual") // Manual | Riesgo | Hallazgo | Brecha de cláusula
+  accion      String
+  responsable String    @default("")
+  fechaLimite String    @default("") // AAAA-MM-DD
+  estado      String    @default("Pendiente") // Pendiente | En curso | Completada
+}
+
+model Evidencia {
+  id            String   @id @default(cuid())
+  proyectoId    String
+  proyecto      Proyecto @relation(fields: [proyectoId], references: [id], onDelete: Cascade)
+  nombre        String
+  tipo          String   @default("Documento")
+  version       String   @default("1.0")
+  url           String   @default("")
+  requisito     String   @default("")
+  controlCodigo String   @default("")
+}
+
+// ---------- Cláusula 7: Soporte ----------
+model Competencia {
+  id         String   @id @default(cuid())
+  proyectoId String
+  proyecto   Proyecto @relation(fields: [proyectoId], references: [id], onDelete: Cascade)
+  rol        String
+  competencia String
+  persona    String   @default("")
+  evidencia  String   @default("")
+  estado     String   @default("Cubierta") // Cubierta | Brecha de competencia | En formación
+}
+
+model Capacitacion {
+  id            String   @id @default(cuid())
+  proyectoId    String
+  proyecto      Proyecto @relation(fields: [proyectoId], references: [id], onDelete: Cascade)
+  tema          String
+  tipo          String   @default("Concienciación") // Concienciación | Formación | Simulacro
+  fecha         String   @default("")
+  participantes Int      @default(0)
+}
+
+model Comunicacion {
+  id          String   @id @default(cuid())
+  proyectoId  String
+  proyecto    Proyecto @relation(fields: [proyectoId], references: [id], onDelete: Cascade)
+  asunto      String
+  tipo        String   @default("Interna") // Interna | Externa
+  audiencia   String   @default("")
+  medio       String   @default("")
+  responsable String   @default("")
+  frecuencia  String   @default("")
+}
+
+// ---------- Cláusula 8: Operación ----------
+model ControlOperacional {
+  id          String   @id @default(cuid())
+  proyectoId  String
+  proyecto    Proyecto @relation(fields: [proyectoId], references: [id], onDelete: Cascade)
+  proceso     String
+  actividad   String
+  responsable String   @default("")
+  frecuencia  String   @default("Mensual")
+  estado      String   @default("Planificado") // Planificado | En operación | Con desviación
+}
+
+// ---------- Cláusula 9: Evaluación del desempeño ----------
+model Indicador {
+  id          String     @id @default(cuid())
+  proyectoId  String
+  proyecto    Proyecto   @relation(fields: [proyectoId], references: [id], onDelete: Cascade)
+  nombre      String
+  formula     String     @default("")
+  meta        Float
+  unidad      String     @default("")
+  mejorEs     String     @default("Mayor") // Mayor | Menor
+  frecuencia  String     @default("Mensual")
+  responsable String     @default("")
+  mediciones  Medicion[]
+}
+
+model Medicion {
+  id          String    @id @default(cuid())
+  indicadorId String
+  indicador   Indicador @relation(fields: [indicadorId], references: [id], onDelete: Cascade)
+  periodo     String    // AAAA-MM
+  valor       Float
+}
+
+model Auditoria {
+  id         String     @id @default(cuid())
+  proyectoId String
+  proyecto   Proyecto   @relation(fields: [proyectoId], references: [id], onDelete: Cascade)
+  nombre     String
+  alcance    String     @default("")
+  fecha      String     @default("")
+  auditor    String     @default("")
+  estado     String     @default("Programada") // Programada | En curso | Cerrada
+  hallazgos  Hallazgo[]
+}
+
+model Hallazgo {
+  id          String     @id @default(cuid())
+  auditoriaId String
+  auditoria   Auditoria  @relation(fields: [auditoriaId], references: [id], onDelete: Cascade)
+  tipo        String     // No conformidad mayor | No conformidad menor | Observación | Oportunidad de mejora
+  requisito   String     @default("")
+  descripcion String
+  estado      String     @default("Abierto") // Abierto | Cerrado
+  planes      PlanAccion[]
+  noConformidades NoConformidad[]
+}
+
+model RevisionDireccion {
+  id            String   @id @default(cuid())
+  proyectoId    String
+  proyecto      Proyecto @relation(fields: [proyectoId], references: [id], onDelete: Cascade)
+  fecha         String
+  participantes String   @default("")
+  entradas      String   @default("")
+  decisiones    String   @default("")
+}
+
+// ---------- Cláusula 10: Mejora ----------
+model NoConformidad {
+  id              String    @id @default(cuid())
+  proyectoId      String
+  proyecto        Proyecto  @relation(fields: [proyectoId], references: [id], onDelete: Cascade)
+  hallazgoId      String?
+  hallazgo        Hallazgo? @relation(fields: [hallazgoId], references: [id], onDelete: SetNull)
+  origen          String    @default("Auditoría")
+  requisito       String    @default("")
+  descripcion     String
+  fechaDeteccion  String    @default("")
+  correccion      String    @default("") // qué se hizo de inmediato para contener el problema
+  causaRaiz       String    @default("")
+  accionCorrectiva String   @default("")
+  responsable     String    @default("")
+  fechaLimite     String    @default("")
+  verificacion    String    @default("") // cómo se comprobó que la acción funcionó
+  eficaz          String    @default("") // "" | Sí | No
+  estado          String    @default("Abierta") // Abierta | Acción en curso | En verificación | Cerrada
+  planes          PlanAccion[]
+}
+
+model Mejora {
+  id          String   @id @default(cuid())
+  proyectoId  String
+  proyecto    Proyecto @relation(fields: [proyectoId], references: [id], onDelete: Cascade)
+  descripcion String
+  origen      String   @default("")
+  beneficio   String   @default("")
+  responsable String   @default("")
+  estado      String   @default("Propuesta") // Propuesta | Aprobada | Implementada
+}
